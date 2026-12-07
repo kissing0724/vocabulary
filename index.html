@@ -259,7 +259,7 @@ const trashed = () => items.filter(w => w.deletedAt).sort((a, b) => b.deletedAt 
 // ===== 發音 =====
 // 整個頁面只用同一個播放器，iPhone 解鎖後才能持續播放
 function speak(item){
-  if(item.audio){
+  if(item.audio && /\.mp3(\?|$)/i.test(item.audio)){
     const a = new Audio(item.audio);
     a.play().catch((err) => {
       toast('錄音播放失敗：' + (err && err.name ? err.name : '未知原因'));
@@ -333,7 +333,8 @@ async function translate(text){
 function normalize(entry){
   const phonetics = entry.phonetics || [];
   const withText = phonetics.find(p => p.text);
-  const withAudio = phonetics.find(p => p.audio);
+  // 只使用 mp3 錄音，Safari 不支援 ogg 格式
+  const withAudio = phonetics.find(p => p.audio && /\.mp3(\?|$)/i.test(p.audio));
   const syn = new Set();
   for(const m of entry.meanings || []){
     (m.synonyms || []).forEach(s => syn.add(s));

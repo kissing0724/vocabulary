@@ -205,12 +205,13 @@ function searchWord(word){
 
 // iPhone 需要使用者點擊後才能播放聲音，第一次點擊時先解鎖並播放範例
 let exampleItem = null;
+let audioUnlocked = false;
 function unlockAudio(){
-  // 點擊當下播放範例發音，讓 iPhone 允許之後的播放
-  if(exampleItem && exampleItem.audio){
-    player.src = exampleItem.audio;
-    player.play().catch(() => {});
-  }
+  // 範例還沒載入完成時不解鎖，等下一次點擊再試，直到成功為止
+  if(audioUnlocked || !exampleItem || !exampleItem.audio) return;
+  audioUnlocked = true;
+  player.src = exampleItem.audio;
+  player.play().catch(() => { audioUnlocked = false; });
 }
 
 let toastTimer;
@@ -658,9 +659,7 @@ async function showExample(){
 showExample();
 
 // 第一次點擊頁面時解鎖聲音，並播放範例發音，之後的發音就正常了
-document.addEventListener('pointerdown', () => {
-  unlockAudio();
-}, { once: true });
+document.addEventListener('pointerdown', unlockAudio);
 </script>
 </body>
 </html>

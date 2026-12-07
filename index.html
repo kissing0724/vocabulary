@@ -195,7 +195,7 @@ function linkify(text){
 function searchWord(word){
   document.querySelector('.tab[data-tab="lookup"]').click();
   $('query').value = word;
-  $('lookup-form').requestSubmit();
+  runLookup(word, null);
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 
@@ -471,13 +471,10 @@ $('query').addEventListener('input', (e) => {
   }, 250);
 });
 
-$('lookup-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const word = $('query').value.trim();
+async function runLookup(word, btn){
   const msg = $('lookup-msg');
   msg.hidden = true;
   if(!word) return;
-  const btn = e.submitter;
   if(btn){ btn.disabled = true; btn.textContent = '查詢中…'; }
   try{
     current = await lookup(word);
@@ -491,6 +488,11 @@ $('lookup-form').addEventListener('submit', async (e) => {
   }finally{
     if(btn){ btn.disabled = false; btn.textContent = '查詢'; }
   }
+}
+
+$('lookup-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  runLookup($('query').value.trim(), e.submitter);
 });
 
 // ===== 複習：一頁一頁翻 =====

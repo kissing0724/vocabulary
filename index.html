@@ -78,6 +78,8 @@ ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px}
 .list .info b{font-size:1.05rem;word-break:break-word}
 .reveal{display:none}
 .reveal.show{display:block}
+.wlink{color:var(--accent);text-decoration:none;cursor:pointer}
+.chip.wlink{text-decoration:none}
 .toast{
   position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));
   transform:translateX(-50%);background:var(--fg);color:var(--bg);
@@ -182,6 +184,34 @@ function el(tag, props, ...children){
   return node;
 }
 
+// 英文字可點擊：點了就查詢該字
+function linkify(text){
+  const parts = String(text || '').split(/([A-Za-z]+(?:[-'][A-Za-z]+)*)/);
+  return parts.map((p, i) => i % 2 === 1
+    ? el('a', {href:'#', class:'wlink', text: p, on:{click: (e) => { e.preventDefault(); searchWord(p); }}})
+    : p);
+}
+
+function searchWord(word){
+  document.querySelector('.tab[data-tab="lookup"]').click();
+  $('query').value = word;
+  $('lookup-form').requestSubmit();
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+
+// iPhone 需要使用者點擊後才能播放聲音，第一次點擊時先解鎖並播放範例
+function unlockAudio(){
+  try{
+    const a = new Audio('data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=');
+    a.play().catch(() => {});
+  }catch(e){}
+  if('speechSynthesis' in window){
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+  }
+}
+
 let toastTimer;
 function toast(msg){
   document.querySelectorAll('.toast').forEach(n => n.remove());
@@ -259,9 +289,9 @@ function meaningsBlock(meanings){
       el('p', {class:'pos', text: m.pos}),
       el('ol', null, ...(m.defs || []).map(d =>
         el('li', null,
-          el('div', {text: d.def}),
+          el('div', null, ...linkify(d.def)),
           d.zh ? el('p', {class:'zh-def', text: d.zh}) : null,
-          d.example ? el('p', {class:'ex', text: '「' + d.example + '」'}) : null
+          d.example ? el('p', {class:'ex'}, '「', ...linkify(d.example), '」') : null
         )
       ))
     )
@@ -276,12 +306,12 @@ function extrasBlock(item){
   if(syn.length){
     parts.push(el('p', {class:'label', text:'近義字'}));
     parts.push(el('div', {class:'chips'},
-      ...syn.map(s => el('span', {class:'chip'}, s.w, s.zh ? el('small', {text: s.zh}) : null))));
+      ...syn.map(s => el('span', {class:'chip wlink', on:{click: () => searchWord(s.w)}}, s.w, s.zh ? el('small', {text: s.zh}) : null))));
   }
   if(sim.length){
     parts.push(el('p', {class:'label', text:'發音相近的字（容易混淆）'}));
     parts.push(el('div', {class:'chips'},
-      ...sim.map(w => el('span', {class:'chip', text: w}))));
+      ...sim.map(w => el('span', {class:'chip wlink', text: w, on:{click: () => searchWord(w)}}))));
   }
   if(!parts.length) return null;
   return el('div', {class:'card', style:'padding:12px;'}, ...parts);
@@ -608,6 +638,23 @@ document.querySelectorAll('.tab').forEach(btn => {
     if(name === 'trash') renderTrash();
   });
 });
+// 打開頁面時先載入 resilient 當範例（只顯示，不加入單字庫）
+async function showExample(){
+  if(current) return;
+  try{
+    current = await lookup('resilient');
+    renderResult();
+  }catch(err){
+    // 範例載入失敗不影響使用
+  }
+}
+showExample();
+
+// 第一次點擊頁面時解鎖聲音，並播放範例發音，之後的發音就正常了
+document.addEventListener('pointerdown', () => {
+  unlockAudio();
+  if(current && current.word.toLowerCase() === 'resilient' && current.audio) speak(current);
+}, { once: true });
 </script>
 </body>
 </html>

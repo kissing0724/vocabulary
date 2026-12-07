@@ -55,9 +55,11 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(-
   padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0;
 }
 .word{font-size:1.75rem;font-weight:600;margin:0;word-break:break-word}
+.zh-word{font-size:1.1rem;color:var(--accent);margin:0}
 .phon{color:var(--muted)}
 .pos{font-size:.8rem;color:var(--accent);text-transform:uppercase;letter-spacing:.06em;margin:0}
-ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:8px}
+ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px}
+.zh-def{color:var(--accent);margin:2px 0 0}
 .ex{color:var(--muted);font-style:italic;margin:2px 0 0}
 .muted{color:var(--muted);font-size:.9rem;margin:0}
 .msg{color:var(--danger);margin:0}
@@ -83,14 +85,12 @@ ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:8px}
     <button class="btn" type="button" id="signout-btn" hidden>登出</button>
   </header>
 
-  <!-- 登入 -->
   <section id="login-view" class="card" hidden>
     <p class="muted">請用 Google 帳號登入，單字會同步到你的所有裝置。</p>
     <div><button class="btn primary" type="button" id="signin-btn">用 Google 登入</button></div>
     <p id="login-msg" class="msg" hidden></p>
   </section>
 
-  <!-- 主畫面 -->
   <div id="app-view" hidden>
     <div class="tabs" role="tablist">
       <button class="tab" role="tab" data-tab="lookup" aria-selected="true">查詢</button>
@@ -132,7 +132,7 @@ import {
   getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// ===== 請把 Firebase 專案設定貼在這裡 =====
+// ===== 請把 Firebase 專案設定貼在這裡（同上一版）=====
 const firebaseConfig = {
   apiKey: "AIzaSyAeyKhFaVkjM6_8rZfWAeSbCskmTJ5Oxso",
   authDomain: "shangyu-9dce0.firebaseapp.com",
@@ -150,8 +150,8 @@ const TRASH_DAYS = 30;
 
 let user = null;
 let unsubscribeWords = null;
-let items = [];           // {id, word, phonetic, audio, meanings, addedAt, deletedAt}
-let current = null;       // 查詢中尚未加入的結果
+let items = [];
+let current = null;
 let reviewPos = 0;
 let reviewShowing = false;
 
@@ -223,9 +223,28 @@ function purgeExpired(){
 
 const active = () => items.filter(w => !w.deletedAt).sort((a, b) => b.addedAt - a.addedAt);
 const trashed = () => items.filter(w => w.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt);
-const findById = (id) => items.find(w => w.id === id);
 
-// ===== 釋義區塊 =====
+// ===== 發音 =====
+function speak(item){
+  if(item.audio){
+    const a = new Audio(item.audio);
+    a.play().catch(() => speakFallback(item.word));
+    return;
+  }
+  speakFallback(item.word);
+}
+function speakFallback(text){
+  if(!('speechSynthesis' in window)){
+    toast('這個瀏覽器不支援朗讀');
+    return;
+  }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-US';
+  speechSynthesis.speak(u);
+}
+
+// ===== 釋義區塊（英文 + 中文） =====
 function meaningsBlock(meanings){
   return (meanings || []).map(m =>
     el('div', null,
@@ -233,11 +252,26 @@ function meaningsBlock(meanings){
       el('ol', null, ...(m.defs || []).map(d =>
         el('li', null,
           el('div', {text: d.def}),
+          d.zh ? el('p', {class:'zh-def', text: d.zh}) : null,
           d.example ? el('p', {class:'ex', text: '「' + d.example + '」'}) : null
         )
       ))
     )
   );
+}
+
+// ===== 翻譯（MyMemory 免費 API，英文 → 繁體中文） =====
+async function translate(text){
+  try{
+    const res = await fetch('https://api.mymemory.translated.net/get?q=' +
+      encodeURIComponent(text) + '&langpair=en|zh-TW');
+    if(!res.ok) return '';
+    const data = await res.json();
+    const out = data && data.responseData && data.responseData.translatedText;
+    return (typeof out === 'string' && !/^PLEASE SELECT|QUERY LENGTH/i.test(out)) ? out : '';
+  }catch(e){
+    return '';
+  }
 }
 
 // ===== 查詢 =====
@@ -251,7 +285,7 @@ function normalize(entry){
     audio: (withAudio && withAudio.audio) || '',
     meanings: (entry.meanings || []).slice(0, 3).map(m => ({
       pos: m.partOfSpeech || '',
-      defs: (m.definitions || []).slice(0, 2).map(d => ({ def: d.definition, example: d.example || '' }))
+      defs: (m.definitions || []).slice(0, 2).map(d => ({ def: d.definition, example: d.example || '', zh: '' }))
     }))
   };
 }
@@ -261,7 +295,17 @@ async function lookup(word){
   if(res.status === 404) throw new Error('找不到「' + word + '」，請檢查拼字');
   if(!res.ok) throw new Error('查詢失敗（' + res.status + '）');
   const data = await res.json();
-  return normalize(data[0]);
+  const result = normalize(data[0]);
+
+  // 翻譯單字與所有釋義
+  const jobs = [translate(result.word).then(z => { result.zh = z; })];
+  for(const m of result.meanings){
+    for(const d of m.defs){
+      jobs.push(translate(d.def).then(z => { d.zh = z; }));
+    }
+  }
+  await Promise.all(jobs);
+  return result;
 }
 
 function renderResult(){
@@ -269,19 +313,17 @@ function renderResult(){
   box.textContent = '';
   if(!current) return;
   const exists = active().some(w => w.id === keyOf(current.word));
-  const audioBtn = current.audio
-    ? el('button', {class:'btn', type:'button', text:'▶ 發音', on:{click: () => new Audio(current.audio).play()}})
-    : null;
   box.append(el('div', {class:'card'},
     el('div', {class:'word-row'},
       el('div', null,
         el('h2', {class:'word', text: current.word}),
+        current.zh ? el('p', {class:'zh-word', text: current.zh}) : null,
         current.phonetic ? el('div', {class:'phon', text: current.phonetic}) : null
       ),
-      audioBtn
+      el('button', {class:'btn', type:'button', text:'▶ 發音', on:{click: () => speak(current)}})
     ),
     ...meaningsBlock(current.meanings),
-    el('p', {class:'muted', text:'釋義與例句來源：Wiktionary（經 dictionaryapi.dev）'}),
+    el('p', {class:'muted', text:'英文釋義來源：Wiktionary（經 dictionaryapi.dev）；中文翻譯來源：MyMemory'}),
     el('div', {class:'row'},
       el('button', {class:'btn primary', type:'button', disabled: exists,
         text: exists ? '已在單字庫中' : '加入單字庫',
@@ -300,6 +342,7 @@ async function addCurrent(){
   try{
     await setDoc(wordsRef(id), {
       word: current.word,
+      zh: current.zh || '',
       phonetic: current.phonetic,
       audio: current.audio,
       meanings: current.meanings,
@@ -319,7 +362,7 @@ $('lookup-form').addEventListener('submit', async (e) => {
   msg.hidden = true;
   if(!word) return;
   const btn = e.submitter;
-  if(btn) btn.disabled = true;
+  if(btn){ btn.disabled = true; btn.textContent = '查詢中…'; }
   try{
     current = await lookup(word);
     renderResult();
@@ -329,7 +372,7 @@ $('lookup-form').addEventListener('submit', async (e) => {
     msg.textContent = err.message;
     msg.hidden = false;
   }finally{
-    if(btn) btn.disabled = false;
+    if(btn){ btn.disabled = false; btn.textContent = '查詢'; }
   }
 });
 
@@ -358,8 +401,12 @@ function renderReview(){
       el('span', {class:'muted', text: '← → 鍵可翻頁'})
     ),
     el('h2', {class:'word', text: item.word}),
+    item.zh ? el('p', {class:'zh-word', text: item.zh}) : null,
     item.phonetic ? el('div', {class:'phon', text: item.phonetic}) : null,
-    toggleBtn,
+    el('div', {class:'row'},
+      el('button', {class:'btn', type:'button', text:'▶ 發音', on:{click: () => speak(item)}}),
+      toggleBtn
+    ),
     meaningBox,
     el('div', {class:'row'},
       el('button', {class:'btn', type:'button', disabled: reviewPos === 0,
@@ -408,6 +455,7 @@ function renderLibrary(){
     body.append(el('div', {class:'card'},
       el('div', {class:'info'},
         el('b', {text: w.word}),
+        w.zh ? el('div', {class:'zh-word', text: w.zh}) : null,
         w.phonetic ? el('div', {class:'muted', text: w.phonetic}) : null
       ),
       el('button', {class:'btn danger', type:'button', text:'已熟悉',
@@ -430,6 +478,7 @@ function renderTrash(){
     body.append(el('div', {class:'card'},
       el('div', {class:'info'},
         el('b', {text: w.word}),
+        w.zh ? el('div', {class:'zh-word', text: w.zh}) : null,
         el('div', {class:'muted', text: `剩 ${daysLeft} 天後永久刪除`})
       ),
       el('div', {class:'row'},

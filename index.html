@@ -205,14 +205,6 @@ function searchWord(word){
 
 // iPhone 需要使用者點擊後才能播放聲音，第一次點擊時先解鎖並播放範例
 let exampleItem = null;
-let audioUnlocked = false;
-function unlockAudio(){
-  // 範例還沒載入完成時不解鎖，等下一次點擊再試，直到成功為止
-  if(audioUnlocked || !exampleItem || !exampleItem.audio) return;
-  audioUnlocked = true;
-  player.src = exampleItem.audio;
-  player.play().catch(() => { audioUnlocked = false; });
-}
 
 let toastTimer;
 function toast(msg){
@@ -266,12 +258,13 @@ const trashed = () => items.filter(w => w.deletedAt).sort((a, b) => b.deletedAt 
 
 // ===== 發音 =====
 // 整個頁面只用同一個播放器，iPhone 解鎖後才能持續播放
-const player = new Audio();
 function speak(item){
   if(item.audio){
-    player.src = item.audio;
-    player.currentTime = 0;
-    player.play().catch(() => speakFallback(item.word));
+    const a = new Audio(item.audio);
+    a.play().catch((err) => {
+      toast('錄音播放失敗：' + (err && err.name ? err.name : '未知原因'));
+      speakFallback(item.word);
+    });
     return;
   }
   speakFallback(item.word);
@@ -659,7 +652,6 @@ async function showExample(){
 showExample();
 
 // 第一次點擊頁面時解鎖聲音，並播放範例發音，之後的發音就正常了
-document.addEventListener('pointerdown', unlockAudio);
 </script>
 </body>
 </html>

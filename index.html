@@ -259,12 +259,15 @@ const trashed = () => items.filter(w => w.deletedAt).sort((a, b) => b.deletedAt 
 // ===== 發音 =====
 // 整個頁面只用同一個播放器，iPhone 解鎖後才能持續播放
 function speak(item){
-  if(item.audio){
-    const a = new Audio(item.audio);
-    a.play().catch(() => speakFallback(item.word));
+  // 在點擊當下直接朗讀，iPhone 才會發出聲音
+  if(!('speechSynthesis' in window)){
+    toast('這個瀏覽器不支援朗讀');
     return;
   }
-  speakFallback(item.word);
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(item.word);
+  u.lang = 'en-US';
+  speechSynthesis.speak(u);
 }
 function speakFallback(text){
   if(!('speechSynthesis' in window)){

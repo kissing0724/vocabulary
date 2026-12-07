@@ -78,7 +78,11 @@ ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px}
 .list .info b{font-size:1.05rem;word-break:break-word}
 .reveal{display:none}
 .reveal.show{display:block}
-.wlink{color:var(--accent);text-decoration:none;cursor:pointer}
+.wlink{
+  color:inherit;text-decoration:none;cursor:pointer;display:inline-block;
+  transition:transform .15s ease, color .15s ease;transform-origin:left center;
+}
+.wlink:hover,.wlink:focus-visible,.wlink:active{color:var(--accent);transform:scale(1.12)}
 .chip.wlink{text-decoration:none}
 .toast{
   position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));

@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>單字複習本</title>
+<style>
+:root{
+  --bg:#faf8f5; --fg:#1d1b18; --muted:#6b665e; --card:#ffffff; --line:#e4dfd6;
+  --accent:#2f6f5e; --accent-fg:#ffffff; --danger:#a4453a; --radius:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#171614; --fg:#eeeae3; --muted:#a09a90; --card:#221f1c; --line:#3a3631;
+    --accent:#7fc2ae; --accent-fg:#10201b; --danger:#e08a7e; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#171614; --fg:#eeeae3; --muted:#a09a90; --card:#221f1c; --line:#3a3631;
+  --accent:#7fc2ae; --accent-fg:#10201b; --danger:#e08a7e; color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{
+  margin:0; background:var(--bg); color:var(--fg);
+  font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  padding-left:max(16px, env(safe-area-inset-left,0px));
+  padding-right:max(16px, env(safe-area-inset-right,0px));
+}
+main{max-width:640px;margin:0 auto;padding-block:24px 48px;display:flex;flex-direction:column;gap:20px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:1.5rem;margin:0;letter-spacing:.02em}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tab{
+  font:inherit;color:var(--muted);background:none;border:1px solid var(--line);
+  border-radius:999px;padding:6px 14px;cursor:pointer;
+}
+.tab[aria-selected="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input[type="text"]{
+  flex:1 1 200px;min-width:0;font:inherit;color:var(--fg);background:var(--card);
+  border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;
+}
+input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn{
+  font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);
+  border-radius:var(--radius);padding:9px 14px;cursor:pointer;text-decoration:none;
+  display:inline-flex;align-items:center;gap:6px;
+}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.btn.danger{color:var(--danger)}
+.btn:disabled{opacity:.5;cursor:default}
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0;
+}
+.word{font-size:1.75rem;font-weight:600;margin:0;word-break:break-word}
+.phon{color:var(--muted)}
+.pos{font-size:.8rem;color:var(--accent);text-transform:uppercase;letter-spacing:.06em;margin:0}
+ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:8px}
+.ex{color:var(--muted);font-style:italic;margin:2px 0 0}
+.muted{color:var(--muted);font-size:.9rem;margin:0}
+.msg{color:var(--danger);margin:0}
+.word-row{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.counter{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+.list{display:flex;flex-direction:column;gap:8px}
+.list .card{flex-direction:row;align-items:center;justify-content:space-between;padding:12px 14px;flex-wrap:wrap}
+.list .info{min-width:0;flex:1 1 180px}
+.list .info b{font-size:1.05rem;word-break:break-word}
+.reveal{display:none}
+.reveal.show{display:block}
+.toast{
+  position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));
+  transform:translateX(-50%);background:var(--fg);color:var(--bg);
+  padding:8px 14px;border-radius:999px;font-size:.9rem;z-index:20;
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>單字複習本</h1>
+    <button class="btn" type="button" id="signout-btn" hidden>登出</button>
+  </header>
+
+  <!-- 登入 -->
+  <section id="login-view" class="card" hidden>
+    <p class="muted">請用 Google 帳號登入，單字會同步到你的所有裝置。</p>
+    <div><button class="btn primary" type="button" id="signin-btn">用 Google 登入</button></div>
+    <p id="login-msg" class="msg" hidden></p>
+  </section>
+
+  <!-- 主畫面 -->
+  <div id="app-view" hidden>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="lookup" aria-selected="true">查詢</button>
+      <button class="tab" role="tab" data-tab="review" aria-selected="false">複習 <span id="active-count"></span></button>
+      <button class="tab" role="tab" data-tab="library" aria-selected="false">單字庫</button>
+      <button class="tab" role="tab" data-tab="trash" aria-selected="false">已熟悉 <span id="trash-count"></span></button>
+    </div>
+
+    <section id="tab-lookup" class="panel">
+      <form id="lookup-form" class="row" autocomplete="off">
+        <input type="text" id="query" placeholder="輸入英文單字，例如 resilient" aria-label="英文單字">
+        <button class="btn primary" type="submit">查詢</button>
+      </form>
+      <p id="lookup-msg" class="msg" hidden></p>
+      <div id="result"></div>
+    </section>
+
+    <section id="tab-review" class="panel" hidden>
+      <div id="review-body"></div>
+    </section>
+
+    <section id="tab-library" class="panel" hidden>
+      <div id="library-body" class="list"></div>
+    </section>
+
+    <section id="tab-trash" class="panel" hidden>
+      <p class="muted">已熟悉的單字保留 30 天，期間可以還原；超過 30 天會自動永久刪除。</p>
+      <div id="trash-body" class="list"></div>
+    </section>
+  </div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, signInWithPopup, GoogleAuthProvider, signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ===== 請把 Firebase 專案設定貼在這裡 =====
+const firebaseConfig = {
+  apiKey: "AIzaSyAeyKhFaVkjM6_8rZfWAeSbCskmTJ5Oxso",
+  authDomain: "shangyu-9dce0.firebaseapp.com",
+  projectId: "shangyu-9dce0",
+  appId: "1:377466034764:web:723d960611994e2ec932e9"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const provider = new GoogleAuthProvider();
+
+const DAY = 24 * 60 * 60 * 1000;
+const TRASH_DAYS = 30;
+
+let user = null;
+let unsubscribeWords = null;
+let items = [];           // {id, word, phonetic, audio, meanings, addedAt, deletedAt}
+let current = null;       // 查詢中尚未加入的結果
+let reviewPos = 0;
+let reviewShowing = false;
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, props, ...children){
+  const node = document.createElement(tag);
+  if(props){
+    for(const [k, v] of Object.entries(props)){
+      if(k === 'class') node.className = v;
+      else if(k === 'on') for(const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
+      else if(k === 'text') node.textContent = v;
+      else if(v !== false && v != null) node.setAttribute(k, v === true ? '' : v);
+    }
+  }
+  for(const c of children){
+    if(c == null || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+let toastTimer;
+function toast(msg){
+  document.querySelectorAll('.toast').forEach(n => n.remove());
+  const t = el('div', {class:'toast', role:'status', text: msg});
+  document.body.append(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), 2000);
+}
+
+// ===== 登入 =====
+$('signin-btn').addEventListener('click', async () => {
+  $('login-msg').hidden = true;
+  try{
+    await signInWithPopup(auth, provider);
+  }catch(err){
+    $('login-msg').textContent = '登入失敗：' + err.message;
+    $('login-msg').hidden = false;
+  }
+});
+$('signout-btn').addEventListener('click', () => signOut(auth));
+
+onAuthStateChanged(auth, (u) => {
+  user = u;
+  if(unsubscribeWords){ unsubscribeWords(); unsubscribeWords = null; }
+  items = [];
+  $('login-view').hidden = !!u;
+  $('app-view').hidden = !u;
+  $('signout-btn').hidden = !u;
+  if(u){
+    unsubscribeWords = onSnapshot(collection(db, 'users', u.uid, 'words'), (snap) => {
+      items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      purgeExpired();
+      refreshAll();
+    }, (err) => toast('同步失敗：' + err.message));
+  }
+});
+
+function wordsRef(id){ return doc(db, 'users', user.uid, 'words', id); }
+const keyOf = (word) => word.trim().toLowerCase().replace(/[\/\s]+/g, '_');
+
+function purgeExpired(){
+  const cutoff = Date.now() - TRASH_DAYS * DAY;
+  for(const w of items){
+    if(w.deletedAt && w.deletedAt < cutoff) deleteDoc(wordsRef(w.id));
+  }
+}
+
+const active = () => items.filter(w => !w.deletedAt).sort((a, b) => b.addedAt - a.addedAt);
+const trashed = () => items.filter(w => w.deletedAt).sort((a, b) => b.deletedAt - a.deletedAt);
+const findById = (id) => items.find(w => w.id === id);
+
+// ===== 釋義區塊 =====
+function meaningsBlock(meanings){
+  return (meanings || []).map(m =>
+    el('div', null,
+      el('p', {class:'pos', text: m.pos}),
+      el('ol', null, ...(m.defs || []).map(d =>
+        el('li', null,
+          el('div', {text: d.def}),
+          d.example ? el('p', {class:'ex', text: '「' + d.example + '」'}) : null
+        )
+      ))
+    )
+  );
+}
+
+// ===== 查詢 =====
+function normalize(entry){
+  const phonetics = entry.phonetics || [];
+  const withText = phonetics.find(p => p.text);
+  const withAudio = phonetics.find(p => p.audio);
+  return {
+    word: entry.word,
+    phonetic: entry.phonetic || (withText && withText.text) || '',
+    audio: (withAudio && withAudio.audio) || '',
+    meanings: (entry.meanings || []).slice(0, 3).map(m => ({
+      pos: m.partOfSpeech || '',
+      defs: (m.definitions || []).slice(0, 2).map(d => ({ def: d.definition, example: d.example || '' }))
+    }))
+  };
+}
+
+async function lookup(word){
+  const res = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word));
+  if(res.status === 404) throw new Error('找不到「' + word + '」，請檢查拼字');
+  if(!res.ok) throw new Error('查詢失敗（' + res.status + '）');
+  const data = await res.json();
+  return normalize(data[0]);
+}
+
+function renderResult(){
+  const box = $('result');
+  box.textContent = '';
+  if(!current) return;
+  const exists = active().some(w => w.id === keyOf(current.word));
+  const audioBtn = current.audio
+    ? el('button', {class:'btn', type:'button', text:'▶ 發音', on:{click: () => new Audio(current.audio).play()}})
+    : null;
+  box.append(el('div', {class:'card'},
+    el('div', {class:'word-row'},
+      el('div', null,
+        el('h2', {class:'word', text: current.word}),
+        current.phonetic ? el('div', {class:'phon', text: current.phonetic}) : null
+      ),
+      audioBtn
+    ),
+    ...meaningsBlock(current.meanings),
+    el('p', {class:'muted', text:'釋義與例句來源：Wiktionary（經 dictionaryapi.dev）'}),
+    el('div', {class:'row'},
+      el('button', {class:'btn primary', type:'button', disabled: exists,
+        text: exists ? '已在單字庫中' : '加入單字庫',
+        on:{click: addCurrent}}),
+      el('a', {class:'btn', target:'_blank', rel:'noopener',
+        href:'https://dictionary.cambridge.org/dictionary/english-chinese-traditional/' + encodeURIComponent(current.word),
+        text:'在劍橋字典查看 ↗'})
+    )
+  ));
+}
+
+async function addCurrent(){
+  if(!current) return;
+  const id = keyOf(current.word);
+  if(active().some(w => w.id === id)) return;
+  try{
+    await setDoc(wordsRef(id), {
+      word: current.word,
+      phonetic: current.phonetic,
+      audio: current.audio,
+      meanings: current.meanings,
+      addedAt: Date.now(),
+      deletedAt: null
+    });
+    toast('已加入單字庫');
+  }catch(err){
+    toast('加入失敗：' + err.message);
+  }
+}
+
+$('lookup-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const word = $('query').value.trim();
+  const msg = $('lookup-msg');
+  msg.hidden = true;
+  if(!word) return;
+  const btn = e.submitter;
+  if(btn) btn.disabled = true;
+  try{
+    current = await lookup(word);
+    renderResult();
+  }catch(err){
+    current = null;
+    $('result').textContent = '';
+    msg.textContent = err.message;
+    msg.hidden = false;
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+});
+
+// ===== 複習：一頁一頁翻 =====
+function renderReview(){
+  const body = $('review-body');
+  body.textContent = '';
+  const list = active();
+  if(list.length === 0){
+    body.append(el('div', {class:'card'},
+      el('p', {class:'muted', text:'單字庫是空的，先去查詢並加入單字。'})));
+    return;
+  }
+  if(reviewPos >= list.length) reviewPos = list.length - 1;
+  if(reviewPos < 0) reviewPos = 0;
+  const item = list[reviewPos];
+
+  const meaningBox = el('div', {class:'reveal' + (reviewShowing ? ' show' : '')}, ...meaningsBlock(item.meanings));
+  const toggleBtn = el('button', {class:'btn', type:'button',
+    text: reviewShowing ? '隱藏解釋' : '顯示解釋',
+    on:{click: () => { reviewShowing = !reviewShowing; renderReview(); }}});
+
+  body.append(el('div', {class:'card'},
+    el('div', {class:'word-row'},
+      el('span', {class:'counter', text: `${reviewPos + 1} / ${list.length}`}),
+      el('span', {class:'muted', text: '← → 鍵可翻頁'})
+    ),
+    el('h2', {class:'word', text: item.word}),
+    item.phonetic ? el('div', {class:'phon', text: item.phonetic}) : null,
+    toggleBtn,
+    meaningBox,
+    el('div', {class:'row'},
+      el('button', {class:'btn', type:'button', disabled: reviewPos === 0,
+        text:'← 上一個', on:{click: () => go(-1)}}),
+      el('button', {class:'btn', type:'button', disabled: reviewPos >= list.length - 1,
+        text:'下一個 →', on:{click: () => go(1)}}),
+      el('button', {class:'btn danger', type:'button', text:'已熟悉，移到垃圾桶',
+        on:{click: () => markFamiliar(item)}})
+    )
+  ));
+}
+
+function go(step){
+  reviewPos += step;
+  reviewShowing = false;
+  renderReview();
+}
+
+async function markFamiliar(item){
+  try{
+    await updateDoc(wordsRef(item.id), { deletedAt: Date.now() });
+    reviewShowing = false;
+    toast('已移到「已熟悉」，30 天內可還原');
+  }catch(err){
+    toast('操作失敗：' + err.message);
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if(e.target.matches('input, textarea')) return;
+  if($('tab-review').hidden) return;
+  if(e.key === 'ArrowRight') go(1);
+  if(e.key === 'ArrowLeft') go(-1);
+});
+
+// ===== 單字庫 =====
+function renderLibrary(){
+  const body = $('library-body');
+  body.textContent = '';
+  const list = active();
+  if(list.length === 0){
+    body.append(el('p', {class:'muted', text:'還沒有單字。'}));
+    return;
+  }
+  for(const w of list){
+    body.append(el('div', {class:'card'},
+      el('div', {class:'info'},
+        el('b', {text: w.word}),
+        w.phonetic ? el('div', {class:'muted', text: w.phonetic}) : null
+      ),
+      el('button', {class:'btn danger', type:'button', text:'已熟悉',
+        on:{click: () => markFamiliar(w)}})
+    ));
+  }
+}
+
+// ===== 已熟悉（垃圾桶） =====
+function renderTrash(){
+  const body = $('trash-body');
+  body.textContent = '';
+  const list = trashed();
+  if(list.length === 0){
+    body.append(el('p', {class:'muted', text:'沒有已熟悉的單字。'}));
+    return;
+  }
+  for(const w of list){
+    const daysLeft = Math.max(0, TRASH_DAYS - Math.floor((Date.now() - w.deletedAt) / DAY));
+    body.append(el('div', {class:'card'},
+      el('div', {class:'info'},
+        el('b', {text: w.word}),
+        el('div', {class:'muted', text: `剩 ${daysLeft} 天後永久刪除`})
+      ),
+      el('div', {class:'row'},
+        el('button', {class:'btn primary', type:'button', text:'還原',
+          on:{click: () => restore(w)}}),
+        el('button', {class:'btn danger', type:'button', text:'永久刪除',
+          on:{click: () => purge(w)}})
+      )
+    ));
+  }
+}
+
+async function restore(w){
+  await updateDoc(wordsRef(w.id), { deletedAt: null });
+  toast('已還原「' + w.word + '」');
+}
+
+async function purge(w){
+  await deleteDoc(wordsRef(w.id));
+  toast('已永久刪除「' + w.word + '」');
+}
+
+// ===== 分頁與計數 =====
+function refreshAll(){
+  $('active-count').textContent = active().length ? `(${active().length})` : '';
+  $('trash-count').textContent = trashed().length ? `(${trashed().length})` : '';
+  if(!$('tab-review').hidden) renderReview();
+  if(!$('tab-library').hidden) renderLibrary();
+  if(!$('tab-trash').hidden) renderTrash();
+  if(current) renderResult();
+}
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const name = btn.dataset.tab;
+    document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', b === btn ? 'true' : 'false'));
+    document.querySelectorAll('.panel').forEach(p => p.hidden = p.id !== 'tab-' + name);
+    if(name === 'review'){ reviewShowing = false; renderReview(); }
+    if(name === 'library') renderLibrary();
+    if(name === 'trash') renderTrash();
+  });
+});
+</script>
+</body>
+</html>

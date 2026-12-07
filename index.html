@@ -63,6 +63,13 @@ ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px}
 .ex{color:var(--muted);font-style:italic;margin:2px 0 0}
 .muted{color:var(--muted);font-size:.9rem;margin:0}
 .msg{color:var(--danger);margin:0}
+.label{font-size:.85rem;color:var(--muted);margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{
+  border:1px solid var(--line);border-radius:999px;padding:4px 12px;
+  background:var(--bg);color:var(--fg);font-size:.95rem;
+}
+.chip small{color:var(--accent);margin-left:4px}
 .word-row{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
 .counter{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}
 .list{display:flex;flex-direction:column;gap:8px}
@@ -101,7 +108,8 @@ ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px}
 
     <section id="tab-lookup" class="panel">
       <form id="lookup-form" class="row" autocomplete="off">
-        <input type="text" id="query" placeholder="輸入英文單字，例如 resilient" aria-label="英文單字">
+        <input type="text" id="query" list="suggest" placeholder="輸入英文單字，例如 resilient" aria-label="英文單字">
+        <datalist id="suggest"></datalist>
         <button class="btn primary" type="submit">查詢</button>
       </form>
       <p id="lookup-msg" class="msg" hidden></p>
@@ -260,6 +268,25 @@ function meaningsBlock(meanings){
   );
 }
 
+// ===== 近義字與相似拼字 =====
+function extrasBlock(item){
+  const syn = item.syn || [];
+  const sim = item.sim || [];
+  const parts = [];
+  if(syn.length){
+    parts.push(el('p', {class:'label', text:'近義字'}));
+    parts.push(el('div', {class:'chips'},
+      ...syn.map(s => el('span', {class:'chip'}, s.w, s.zh ? el('small', {text: s.zh}) : null))));
+  }
+  if(sim.length){
+    parts.push(el('p', {class:'label', text:'發音相近的字（容易混淆）'}));
+    parts.push(el('div', {class:'chips'},
+      ...sim.map(w => el('span', {class:'chip', text: w}))));
+  }
+  if(!parts.length) return null;
+  return el('div', {class:'card', style:'padding:12px;'}, ...parts);
+}
+
 // ===== 翻譯（MyMemory 免費 API，英文 → 繁體中文） =====
 async function translate(text){
   try{
@@ -279,15 +306,33 @@ function normalize(entry){
   const phonetics = entry.phonetics || [];
   const withText = phonetics.find(p => p.text);
   const withAudio = phonetics.find(p => p.audio);
+  const syn = new Set();
+  for(const m of entry.meanings || []){
+    (m.synonyms || []).forEach(s => syn.add(s));
+    for(const d of m.definitions || []) (d.synonyms || []).forEach(s => syn.add(s));
+  }
   return {
     word: entry.word,
     phonetic: entry.phonetic || (withText && withText.text) || '',
     audio: (withAudio && withAudio.audio) || '',
+    syn: [...syn].filter(s => /^[a-zA-Z-]+$/.test(s)).slice(0, 8).map(w => ({ w, zh: '' })),
+    sim: [],
     meanings: (entry.meanings || []).slice(0, 3).map(m => ({
       pos: m.partOfSpeech || '',
       defs: (m.definitions || []).slice(0, 2).map(d => ({ def: d.definition, example: d.example || '', zh: '' }))
     }))
   };
+}
+
+async function datamuse(params){
+  try{
+    const res = await fetch('https://api.datamuse.com/words?' + params);
+    if(!res.ok) return [];
+    const data = await res.json();
+    return data.map(x => x.word).filter(w => /^[a-zA-Z-]+$/.test(w));
+  }catch(e){
+    return [];
+  }
 }
 
 async function lookup(word){
@@ -297,12 +342,26 @@ async function lookup(word){
   const data = await res.json();
   const result = normalize(data[0]);
 
-  // 翻譯單字與所有釋義
+  // 字典沒有近義字時，改用 Datamuse 找語意相近的字
+  const target = word.toLowerCase();
+  const [meaningLike, soundLike] = await Promise.all([
+    result.syn.length ? Promise.resolve([]) : datamuse('ml=' + encodeURIComponent(target) + '&max=8'),
+    datamuse('sl=' + encodeURIComponent(target) + '&max=8')
+  ]);
+  if(meaningLike.length){
+    result.syn = meaningLike.filter(w => w.toLowerCase() !== target).slice(0, 8).map(w => ({ w, zh: '' }));
+  }
+  result.sim = soundLike.filter(w => w.toLowerCase() !== target).slice(0, 8);
+
+  // 翻譯單字、所有釋義與近義字
   const jobs = [translate(result.word).then(z => { result.zh = z; })];
   for(const m of result.meanings){
     for(const d of m.defs){
       jobs.push(translate(d.def).then(z => { d.zh = z; }));
     }
+  }
+  for(const s of result.syn){
+    jobs.push(translate(s.w).then(z => { s.zh = z; }));
   }
   await Promise.all(jobs);
   return result;
@@ -322,7 +381,8 @@ function renderResult(){
       el('button', {class:'btn', type:'button', text:'▶ 發音', on:{click: () => speak(current)}})
     ),
     ...meaningsBlock(current.meanings),
-    el('p', {class:'muted', text:'英文釋義來源：Wiktionary（經 dictionaryapi.dev）；中文翻譯來源：MyMemory'}),
+    extrasBlock(current),
+    el('p', {class:'muted', text:'英文釋義來源：Wiktionary（經 dictionaryapi.dev）；近義字與相近字來源：Datamuse；中文翻譯來源：MyMemory'}),
     el('div', {class:'row'},
       el('a', {class:'btn', target:'_blank', rel:'noopener',
         href:'https://dictionary.cambridge.org/dictionary/english-chinese-traditional/' + encodeURIComponent(current.word),
@@ -342,6 +402,8 @@ async function addCurrent(){
       phonetic: current.phonetic,
       audio: current.audio,
       meanings: current.meanings,
+      syn: current.syn,
+      sim: current.sim,
       addedAt: Date.now(),
       deletedAt: null
     });
@@ -350,6 +412,34 @@ async function addCurrent(){
     toast('加入失敗：' + err.message);
   }
 }
+
+// ===== 輸入時列出相近的字（下拉選單） =====
+let suggestTimer;
+let suggestSeq = 0;
+$('query').addEventListener('input', (e) => {
+  const q = e.target.value.trim();
+  clearTimeout(suggestTimer);
+  if(!q || !/^[a-zA-Z-]+$/.test(q)) {
+    $('suggest').textContent = '';
+    return;
+  }
+  suggestTimer = setTimeout(async () => {
+    const seq = ++suggestSeq;
+    try{
+      const res = await fetch('https://api.datamuse.com/sug?s=' + encodeURIComponent(q));
+      if(!res.ok) return;
+      const data = await res.json();
+      if(seq !== suggestSeq) return;  // 已有更新的輸入，捨棄舊結果
+      const box = $('suggest');
+      box.textContent = '';
+      for(const x of data.slice(0, 8)){
+        box.append(el('option', {value: x.word}));
+      }
+    }catch(err){
+      // 建議字失敗不影響查詢
+    }
+  }, 250);
+});
 
 $('lookup-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -362,7 +452,6 @@ $('lookup-form').addEventListener('submit', async (e) => {
   try{
     current = await lookup(word);
     renderResult();
-    // 查到就自動加入單字庫（已存在則不重複加入）
     await addCurrent();
   }catch(err){
     current = null;
@@ -388,7 +477,8 @@ function renderReview(){
   if(reviewPos < 0) reviewPos = 0;
   const item = list[reviewPos];
 
-  const meaningBox = el('div', {class:'reveal' + (reviewShowing ? ' show' : '')}, ...meaningsBlock(item.meanings));
+  const meaningBox = el('div', {class:'reveal' + (reviewShowing ? ' show' : '')},
+    ...meaningsBlock(item.meanings), extrasBlock(item));
   const toggleBtn = el('button', {class:'btn', type:'button',
     text: reviewShowing ? '隱藏解釋' : '顯示解釋',
     on:{click: () => { reviewShowing = !reviewShowing; renderReview(); }}});

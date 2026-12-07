@@ -316,7 +316,7 @@ function extrasBlock(item){
 async function translate(text){
   try{
     const res = await fetch('https://api.mymemory.translated.net/get?q=' +
-      encodeURIComponent(text) + '&langpair=en|zh-TW');
+      encodeURIComponent(text) + '&langpair=en|zh-TW&de=g0975561371@gmail.com');
     if(!res.ok) return '';
     const data = await res.json();
     const out = data && data.responseData && data.responseData.translatedText;

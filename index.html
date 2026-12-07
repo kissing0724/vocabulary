@@ -114,7 +114,7 @@ ol{margin:0;padding-left:1.3em;display:flex;flex-direction:column;gap:10px}
 
     <section id="tab-lookup" class="panel">
       <form id="lookup-form" class="row" autocomplete="off">
-        <input type="text" id="query" list="suggest" placeholder="輸入英文單字，例如 resilient" aria-label="英文單字">
+        <input type="text" id="query" list="suggest" value="resilient" placeholder="輸入英文單字，例如 resilient" aria-label="英文單字">
         <datalist id="suggest"></datalist>
         <button class="btn primary" type="submit">查詢</button>
       </form>
@@ -646,7 +646,6 @@ async function showExample(){
     // 範例載入失敗不影響使用
   }
 }
-showExample();
 
 // 第一次點擊頁面時解鎖聲音，並播放範例發音，之後的發音就正常了
 </script>

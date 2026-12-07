@@ -132,7 +132,7 @@ import {
   getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// ===== 請把 Firebase 專案設定貼在這裡（同上一版）=====
+// ===== 請把 Firebase 專案設定貼在這裡 =====
 const firebaseConfig = {
   apiKey: "AIzaSyAeyKhFaVkjM6_8rZfWAeSbCskmTJ5Oxso",
   authDomain: "shangyu-9dce0.firebaseapp.com",
@@ -312,7 +312,6 @@ function renderResult(){
   const box = $('result');
   box.textContent = '';
   if(!current) return;
-  const exists = active().some(w => w.id === keyOf(current.word));
   box.append(el('div', {class:'card'},
     el('div', {class:'word-row'},
       el('div', null,
@@ -325,9 +324,6 @@ function renderResult(){
     ...meaningsBlock(current.meanings),
     el('p', {class:'muted', text:'英文釋義來源：Wiktionary（經 dictionaryapi.dev）；中文翻譯來源：MyMemory'}),
     el('div', {class:'row'},
-      el('button', {class:'btn primary', type:'button', disabled: exists,
-        text: exists ? '已在單字庫中' : '加入單字庫',
-        on:{click: addCurrent}}),
       el('a', {class:'btn', target:'_blank', rel:'noopener',
         href:'https://dictionary.cambridge.org/dictionary/english-chinese-traditional/' + encodeURIComponent(current.word),
         text:'在劍橋字典查看 ↗'})
@@ -366,6 +362,8 @@ $('lookup-form').addEventListener('submit', async (e) => {
   try{
     current = await lookup(word);
     renderResult();
+    // 查到就自動加入單字庫（已存在則不重複加入）
+    await addCurrent();
   }catch(err){
     current = null;
     $('result').textContent = '';
@@ -383,7 +381,7 @@ function renderReview(){
   const list = active();
   if(list.length === 0){
     body.append(el('div', {class:'card'},
-      el('p', {class:'muted', text:'單字庫是空的，先去查詢並加入單字。'})));
+      el('p', {class:'muted', text:'單字庫是空的，先去查詢單字，查到會自動加入。'})));
     return;
   }
   if(reviewPos >= list.length) reviewPos = list.length - 1;
@@ -508,7 +506,6 @@ function refreshAll(){
   if(!$('tab-review').hidden) renderReview();
   if(!$('tab-library').hidden) renderLibrary();
   if(!$('tab-trash').hidden) renderTrash();
-  if(current) renderResult();
 }
 
 document.querySelectorAll('.tab').forEach(btn => {
